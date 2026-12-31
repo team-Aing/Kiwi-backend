@@ -4,7 +4,6 @@ import time
 import uuid
 from collections.abc import Mapping
 from dataclasses import dataclass
-from decimal import Decimal
 from functools import lru_cache
 from typing import Annotated, Protocol
 
@@ -26,21 +25,15 @@ from app.schemas import (
     ChatRequest,
     ChatResponse,
     Choice,
-    Remaining,
     Usage,
 )
+from app.streaming import Settlement
 
 
 @dataclass(frozen=True)
 class VirtualKey:
     key_id: str
     max_tokens_limit: int | None = None
-
-
-@dataclass(frozen=True)
-class Settlement:
-    cost_usd: Decimal
-    remaining: Remaining
 
 
 class Billing(Protocol):

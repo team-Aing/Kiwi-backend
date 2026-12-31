@@ -19,8 +19,9 @@ from app.providers.base import (
     ProviderResult,
 )
 from app.providers.claude import ClaudeAdapter
-from app.relay import Settlement, VirtualKey, authenticate, get_adapters, get_billing
+from app.relay import VirtualKey, authenticate, get_adapters, get_billing
 from app.schemas import ChatRequest, Remaining
+from app.streaming import Settlement
 
 KEY = VirtualKey(key_id="key-1")
 RESULT = ProviderResult(
