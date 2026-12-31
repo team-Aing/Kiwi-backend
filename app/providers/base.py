@@ -4,6 +4,7 @@
 키 인증, 한도, 비용 계산은 중계 로직이 맡으므로 어댑터에 넣지 않는다.
 """
 
+from collections.abc import AsyncGenerator
 from dataclasses import dataclass
 from enum import StrEnum
 from typing import Protocol
@@ -27,6 +28,25 @@ class ProviderResult:
     finish_reason: FinishReason
 
 
+@dataclass(frozen=True)
+class TextDelta:
+    """스트림에서 받은 글자 조각."""
+
+    text: str
+
+
+@dataclass(frozen=True)
+class StreamEnd:
+    """스트림의 마지막 이벤트. 실제 토큰 수와 종료 이유를 담는다."""
+
+    input_tokens: int
+    output_tokens: int
+    finish_reason: FinishReason
+
+
+StreamEvent = TextDelta | StreamEnd
+
+
 class ProviderError(Exception):
     """회사 API 오류나 시간 초과. 중계 로직이 502 provider_error로 바꾼다.
 
@@ -43,5 +63,14 @@ class ProviderAdapter(Protocol):
         """회사 API를 호출한다. 실패하면 ProviderError를 발생시킨다.
 
         max_tokens는 중계 로직이 채운 뒤 넘기므로 None이 아니다.
+        """
+        ...
+
+    def stream(self, request: ChatRequest) -> AsyncGenerator[StreamEvent, None]:
+        """회사 스트림을 이벤트로 바꿔 내보낸다.
+
+        StreamEnd는 정확히 한 번, 마지막에만 나온다.
+        실패하면 ProviderError를 발생시킨다.
+        중계 로직이 aclose()로 닫으므로 async 제너레이터로 구현한다.
         """
         ...
