@@ -1,10 +1,9 @@
-"""중계 서버의 공개 오류 응답 형식.
+"""오류를 OpenAI 형식의 JSON 응답으로 바꾼다."""
 
-FastAPI 기본 HTTPException은 {"detail": ...}을 내보내서 명세와 맞지 않으므로
-{"error": {"code", "message"}} 형식을 따로 만든다.
-"""
+from collections.abc import Mapping, Sequence
+from typing import Any
 
-from fastapi import Request
+from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
@@ -17,23 +16,42 @@ class ApiError(Exception):
         self.message = message
 
 
-async def api_error_handler(request: Request, exc: ApiError) -> JSONResponse:
+def _error_body(message: str, code: str) -> dict[str, dict[str, Any]]:
+    return {"error": {"message": message, "type": code, "param": None, "code": code}}
+
+
+def _field_names(errors: Sequence[Mapping[str, Any]]) -> list[str]:
+    # 입력값은 메시지에 넣지 않고 필드 위치만 알려준다.
+    names: list[str] = []
+    for error in errors:
+        # JSON 문법 오류는 위치 정보가 의미 없으므로 건너뛴다.
+        if error.get("type") == "json_invalid":
+            continue
+        parts = [str(part) for part in error.get("loc", ()) if part != "body"]
+        name = ".".join(parts)
+        if name and name not in names:
+            names.append(name)
+    return names
+
+
+async def _handle_api_error(_: Request, exc: ApiError) -> JSONResponse:
     return JSONResponse(
-        status_code=exc.status_code,
-        content={"error": {"code": exc.code, "message": exc.message}},
+        status_code=exc.status_code, content=_error_body(exc.message, exc.code)
     )
 
 
-# 입력 값에는 비밀이 섞일 수 있으므로 exc.errors()나 요청 본문을 응답에 넣지 않는다.
-async def request_validation_handler(
-    request: Request, exc: RequestValidationError
+async def _handle_validation_error(
+    _: Request, exc: RequestValidationError
 ) -> JSONResponse:
+    message = "잘못된 요청입니다"
+    fields = _field_names(exc.errors())
+    if fields:
+        message += ": " + ", ".join(fields)
     return JSONResponse(
-        status_code=400,
-        content={
-            "error": {
-                "code": "invalid_request",
-                "message": "요청 형식이 올바르지 않습니다.",
-            }
-        },
+        status_code=400, content=_error_body(message, "invalid_request")
     )
+
+
+def register_error_handlers(app: FastAPI) -> None:
+    app.add_exception_handler(ApiError, _handle_api_error)
+    app.add_exception_handler(RequestValidationError, _handle_validation_error)

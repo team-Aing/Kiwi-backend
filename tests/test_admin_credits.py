@@ -11,7 +11,12 @@ from app.main import app
 from app.providers.base import Provider
 
 UNAUTHORIZED = {
-    "error": {"code": "unauthorized", "message": "관리자 로그인이 필요합니다."}
+    "error": {
+        "message": "관리자 로그인이 필요합니다.",
+        "type": "unauthorized",
+        "param": None,
+        "code": "unauthorized",
+    }
 }
 
 

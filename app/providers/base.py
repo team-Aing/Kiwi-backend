@@ -58,9 +58,19 @@ class ProviderError(Exception):
         self.provider = provider
 
 
+class InvalidProviderRequestError(Exception):
+    """이 모델이 처리할 수 없는 요청. 중계 로직이 400 invalid_request로 바꾼다.
+
+    메시지는 학생에게 그대로 보이므로 요청 내용이나 키를 넣지 않는다.
+    """
+
+
 class ProviderAdapter(Protocol):
     async def chat(self, request: ChatRequest) -> ProviderResult:
         """회사 API를 호출한다. 실패하면 ProviderError를 발생시킨다.
+
+        호출 전에 잘못된 요청임을 알면 InvalidProviderRequestError,
+        모르는 모델 이름이면 UnsupportedModelError를 발생시킨다.
 
         max_tokens는 중계 로직이 채운 뒤 넘기므로 None이 아니다.
         """
