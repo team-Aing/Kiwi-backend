@@ -222,6 +222,83 @@ def test_max_tokens_exactly_at_limit_is_allowed() -> None:
     assert adapter.requests[0].max_tokens == 1000
 
 
+def test_max_completion_tokens_reaches_adapter_as_max_tokens() -> None:
+    adapter = FakeAdapter()
+    client = serve(key=KEY, adapter=adapter, billing=FakeBilling())
+    body = {k: v for k, v in VALID_BODY.items() if k != "max_tokens"} | {
+        "max_completion_tokens": 300
+    }
+
+    response = client.post("/v1/chat/completions", json=body)
+
+    assert response.status_code == 200
+    assert adapter.requests[0].max_tokens == 300
+    assert adapter.requests[0].max_completion_tokens is None
+
+
+@pytest.mark.parametrize("field", ["max_tokens", "max_completion_tokens"])
+def test_limit_message_names_the_field_used(field: str) -> None:
+    adapter = FakeAdapter()
+    billing = FakeBilling()
+    client = serve(
+        key=VirtualKey(key_id="key-1", max_tokens_limit=1000),
+        adapter=adapter,
+        billing=billing,
+    )
+    body = {k: v for k, v in VALID_BODY.items() if k != "max_tokens"} | {field: 1001}
+
+    response = client.post("/v1/chat/completions", json=body)
+
+    assert response.status_code == 400
+    assert error_of(response.json())["code"] == "invalid_request"
+    message = error_of(response.json())["message"]
+    assert field in message
+    assert "1000" in message
+    assert adapter.requests == []
+    assert billing.calls == []
+
+
+def test_max_completion_tokens_equal_to_max_tokens_is_allowed() -> None:
+    adapter = FakeAdapter()
+    client = serve(key=KEY, adapter=adapter, billing=FakeBilling())
+
+    response = client.post(
+        "/v1/chat/completions", json=VALID_BODY | {"max_completion_tokens": 512}
+    )
+
+    assert response.status_code == 200
+    assert adapter.requests[0].max_tokens == 512
+
+
+def test_max_completion_tokens_different_from_max_tokens_is_rejected() -> None:
+    adapter = FakeAdapter()
+    billing = FakeBilling()
+    client = serve(key=KEY, adapter=adapter, billing=billing)
+
+    response = client.post(
+        "/v1/chat/completions", json=VALID_BODY | {"max_completion_tokens": 300}
+    )
+
+    assert response.status_code == 400
+    assert error_of(response.json())["code"] == "invalid_request"
+    assert adapter.requests == []
+    assert billing.calls == []
+
+
+def test_zero_max_completion_tokens_is_rejected() -> None:
+    adapter = FakeAdapter()
+    client = serve(key=KEY, adapter=adapter, billing=FakeBilling())
+    body = {k: v for k, v in VALID_BODY.items() if k != "max_tokens"} | {
+        "max_completion_tokens": 0
+    }
+
+    response = client.post("/v1/chat/completions", json=body)
+
+    assert response.status_code == 400
+    assert error_of(response.json())["code"] == "invalid_request"
+    assert adapter.requests == []
+
+
 def test_streaming_is_rejected() -> None:
     adapter = FakeAdapter()
     client = serve(key=KEY, adapter=adapter, billing=FakeBilling())

@@ -230,12 +230,23 @@ def test_empty_content_is_returned_for_settlement(stop_reason: str) -> None:
     "stop_reason",
     ["tool_use", "pause_turn", "schema_enforcement_failed", "unknown", None],
 )
-def test_unknown_stop_reason_is_provider_error(stop_reason: str | None) -> None:
-    adapter, calls = make_adapter(ok_handler(message_body(stop_reason=stop_reason)))
+def test_unknown_stop_reason_is_settled_as_stop(
+    stop_reason: str | None, caplog: pytest.LogCaptureFixture
+) -> None:
+    adapter, calls = make_adapter(
+        ok_handler(
+            message_body(
+                content=[{"type": "text", "text": "답"}], stop_reason=stop_reason
+            )
+        )
+    )
 
-    with pytest.raises(ProviderError):
-        run(adapter, chat_request())
+    with caplog.at_level(logging.WARNING, logger="app.providers.claude"):
+        result = run(adapter, chat_request())
+
+    assert result == ProviderResult("답", 10, 12, "stop")
     assert len(calls) == 1
+    assert f"Claude 알 수 없는 종료 사유: {stop_reason!r}" in caplog.text
 
 
 @pytest.mark.parametrize(

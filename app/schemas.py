@@ -31,6 +31,8 @@ class ChatRequest(BaseModel):
     messages: list[ChatMessage] = Field(min_length=1)
     # 생략하면 중계 로직이 키의 상한(없으면 서버 기본값)으로 채운다.
     max_tokens: int | None = Field(default=None, gt=0)
+    # OpenAI의 새 이름. max_tokens와 같은 뜻이며 중계 로직이 max_tokens로 합친다.
+    max_completion_tokens: int | None = Field(default=None, gt=0)
     stream: bool = False
     # OpenAI 형식의 생각하기 강도. 생략하면 비용이 가장 적은 설정을 쓴다.
     # 생각에 쓴 토큰도 출력 토큰으로 청구되고 max_tokens에 포함된다.

@@ -81,8 +81,9 @@ class ClaudeAdapter:
 
         finish_reason = FINISH_REASONS.get(response.stop_reason or "")
         if finish_reason is None:
-            logger.warning("Claude 알 수 없는 종료 사유")
-            raise ProviderError(Provider.CLAUDE, "API 오류")
+            # 토큰은 이미 과금되었으므로 오류로 끊지 않고 정산까지 보낸다.
+            logger.warning("Claude 알 수 없는 종료 사유: %r", response.stop_reason)
+            finish_reason = "stop"
 
         content = "".join(
             block.text for block in response.content if isinstance(block, TextBlock)

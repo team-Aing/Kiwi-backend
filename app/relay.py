@@ -76,19 +76,39 @@ async def chat_completions(
             400, "invalid_request", "스트리밍 응답은 아직 지원하지 않습니다."
         )
 
+    if (
+        body.max_tokens is not None
+        and body.max_completion_tokens is not None
+        and body.max_tokens != body.max_completion_tokens
+    ):
+        raise ApiError(
+            400,
+            "invalid_request",
+            "max_tokens와 max_completion_tokens 값이 서로 다릅니다. 하나만 지정해 주세요.",
+        )
+
     limit = (
         key.max_tokens_limit
         if key.max_tokens_limit is not None
         else settings.default_max_tokens_limit
     )
-    if body.max_tokens is None:
-        request = body.model_copy(update={"max_tokens": limit})
-    elif body.max_tokens > limit:
+    if body.max_completion_tokens is not None:
+        field, requested = "max_completion_tokens", body.max_completion_tokens
+    else:
+        field, requested = "max_tokens", body.max_tokens
+
+    if requested is None:
+        final = limit
+    elif requested > limit:
         raise ApiError(
-            400, "invalid_request", f"max_tokens는 {limit} 이하로 지정해 주세요."
+            400, "invalid_request", f"{field}는 {limit} 이하로 지정해 주세요."
         )
     else:
-        request = body
+        final = requested
+    # 어댑터는 max_tokens만 보도록 한 필드로 합친다.
+    request = body.model_copy(
+        update={"max_tokens": final, "max_completion_tokens": None}
+    )
 
     try:
         adapter = select_adapter(request.model, adapters)
