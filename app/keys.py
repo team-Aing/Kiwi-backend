@@ -39,6 +39,13 @@ class KeyStore(Protocol):
         """해시가 일치하는 키를 찾는다. 회수된 키는 돌려주지 않는다."""
         ...
 
+    async def revoke(self, key_id: str) -> bool:
+        """키를 회수 상태로 바꾼다. 없는 키면 False, 이미 회수된 키면 True를 돌려준다.
+
+        사용 기록이 남아야 하므로 행을 지우지 않는다.
+        """
+        ...
+
 
 # DB(#3)가 정해지면 이 함수가 실제 저장소를 돌려주도록 바꾼다.
 def get_key_store() -> KeyStore:

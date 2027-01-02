@@ -15,6 +15,7 @@ from pydantic import (
 )
 
 from app.admin.auth import require_admin
+from app.errors import ApiError
 from app.keys import (
     KeySettings,
     KeyStore,
@@ -95,3 +96,12 @@ async def create_key(
     # 키 원문이 브라우저나 프록시 캐시에 남지 않게 한다.
     response.headers["Cache-Control"] = "no-store"
     return KeyCreated(key_id=key_id, api_key=api_key)
+
+
+@router.delete("/{key_id}", status_code=204)
+async def revoke_key(
+    key_id: str, store: Annotated[KeyStore, Depends(get_key_store)]
+) -> None:
+    # 이미 회수된 키도 204로 답해, 같은 요청을 다시 보내도 안전하다.
+    if not await store.revoke(key_id):
+        raise ApiError(404, "key_not_found", "키를 찾을 수 없습니다.")
