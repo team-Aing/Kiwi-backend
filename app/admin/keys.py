@@ -1,7 +1,8 @@
 """가상 키 관리자 API."""
 
+from collections.abc import Mapping
 from decimal import Decimal
-from typing import Annotated
+from typing import Annotated, Protocol
 
 from fastapi import APIRouter, Depends, Response
 from pydantic import (
@@ -18,12 +19,25 @@ from app.admin.auth import require_admin
 from app.errors import ApiError
 from app.keys import (
     KeySettings,
+    KeyStatus,
     KeyStore,
     generate_api_key,
     get_key_store,
     hash_api_key,
 )
 from app.providers.routing import UnsupportedModelError, provider_for_model
+from app.schemas import Usd
+
+
+class KeyUsageReader(Protocol):
+    async def total_used_by_key(self) -> Mapping[str, Decimal]:
+        """key_id별 총 사용액. 기록이 없는 키는 빠져 있을 수 있다."""
+        ...
+
+
+# 사용 기록(#7)이 연결되면 바꾼다. 그전에 0을 보여 주면 안 쓴 키로 오해하므로 503을 낸다.
+def get_key_usage_reader() -> KeyUsageReader:
+    raise ApiError(503, "not_configured", "사용량 조회가 아직 연결되지 않았습니다.")
 
 
 def _check_model(model: str) -> str:
@@ -72,6 +86,20 @@ class KeyCreated(BaseModel):
     api_key: str
 
 
+class KeySummary(BaseModel):
+    key_id: str
+    owner: str
+    status: KeyStatus
+    total_limit_usd: Usd
+    month_limit_usd: Usd
+    max_tokens_limit: int | None  # null이면 서버 기본값을 쓰는 키다.
+    used_total_usd: Usd
+
+
+class KeyList(BaseModel):
+    keys: list[KeySummary]
+
+
 router = APIRouter(prefix="/admin/keys", dependencies=[Depends(require_admin)])
 
 
@@ -96,6 +124,29 @@ async def create_key(
     # 키 원문이 브라우저나 프록시 캐시에 남지 않게 한다.
     response.headers["Cache-Control"] = "no-store"
     return KeyCreated(key_id=key_id, api_key=api_key)
+
+
+@router.get("", response_model=KeyList)
+async def list_keys(
+    store: Annotated[KeyStore, Depends(get_key_store)],
+    usage: Annotated[KeyUsageReader, Depends(get_key_usage_reader)],
+) -> KeyList:
+    records = await store.list_all()
+    used = await usage.total_used_by_key()
+    return KeyList(
+        keys=[
+            KeySummary(
+                key_id=record.key_id,
+                owner=record.settings.owner,
+                status=record.status,
+                total_limit_usd=record.settings.total_limit_usd,
+                month_limit_usd=record.settings.month_limit_usd,
+                max_tokens_limit=record.settings.max_tokens_limit,
+                used_total_usd=used.get(record.key_id, Decimal(0)),
+            )
+            for record in records
+        ]
+    )
 
 
 @router.delete("/{key_id}", status_code=204)

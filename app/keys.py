@@ -5,13 +5,16 @@
 
 import hashlib
 import secrets
+from collections.abc import Sequence
 from dataclasses import dataclass
 from decimal import Decimal
-from typing import Protocol
+from typing import Literal, Protocol
 
 from app.errors import ApiError
 
 KEY_PREFIX = "vk-"
+
+KeyStatus = Literal["active", "revoked"]
 
 
 @dataclass(frozen=True)
@@ -28,6 +31,7 @@ class KeySettings:
 class KeyRecord:
     key_id: str
     settings: KeySettings
+    status: KeyStatus = "active"
 
 
 class KeyStore(Protocol):
@@ -37,6 +41,10 @@ class KeyStore(Protocol):
 
     async def find_active(self, key_hash: str) -> KeyRecord | None:
         """해시가 일치하는 키를 찾는다. 회수된 키는 돌려주지 않는다."""
+        ...
+
+    async def list_all(self) -> Sequence[KeyRecord]:
+        """회수된 키를 포함한 모든 키를 발급 순서대로 돌려준다."""
         ...
 
     async def revoke(self, key_id: str) -> bool:

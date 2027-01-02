@@ -1,5 +1,6 @@
 import asyncio
 from collections.abc import Iterator
+from dataclasses import replace
 from decimal import Decimal
 from typing import Any
 
@@ -7,6 +8,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.admin.auth import require_admin
+from app.admin.keys import get_key_usage_reader
 from app.keys import (
     KeyRecord,
     KeySettings,
@@ -43,11 +45,31 @@ class FakeKeyStore:
             return None
         return record
 
+    async def list_all(self) -> list[KeyRecord]:
+        return [
+            replace(record, status="revoked")
+            if record.key_id in self.revoked
+            else record
+            for record in self.saved.values()
+        ]
+
     async def revoke(self, key_id: str) -> bool:
         if all(record.key_id != key_id for record in self.saved.values()):
             return False
         self.revoked.add(key_id)
         return True
+
+
+class FakeUsageReader:
+    def __init__(self, used: dict[str, Decimal]) -> None:
+        self.used = used
+
+    async def total_used_by_key(self) -> dict[str, Decimal]:
+        return self.used
+
+
+def use_usage(used: dict[str, Decimal]) -> None:
+    app.dependency_overrides[get_key_usage_reader] = lambda: FakeUsageReader(used)
 
 
 @pytest.fixture
@@ -270,6 +292,71 @@ def test_revoke_without_store_gives_503(client: TestClient) -> None:
     del app.dependency_overrides[get_key_store]
 
     response = client.delete("/admin/keys/k_1")
+
+    assert response.status_code == 503
+    assert response.json()["error"]["code"] == "not_configured"
+
+
+def test_list_matches_spec_and_includes_revoked_keys(client: TestClient) -> None:
+    use_usage({"k_1": Decimal("5.8")})
+    first = client.post("/admin/keys", json=VALID_BODY).json()
+    other = {k: v for k, v in VALID_BODY.items() if k != "max_tokens_limit"}
+    second = client.post("/admin/keys", json=other | {"owner": "2팀"}).json()
+    client.delete(f"/admin/keys/{second['key_id']}")
+
+    response = client.get("/admin/keys")
+
+    assert response.status_code == 200
+    assert response.json() == {
+        "keys": [
+            {
+                "key_id": "k_1",
+                "owner": "1팀",
+                "status": "active",
+                "total_limit_usd": 10,
+                "month_limit_usd": 3,
+                "max_tokens_limit": 4096,
+                "used_total_usd": 5.8,
+            },
+            {
+                "key_id": "k_2",
+                "owner": "2팀",
+                "status": "revoked",
+                "total_limit_usd": 10,
+                "month_limit_usd": 3,
+                "max_tokens_limit": None,
+                "used_total_usd": 0,
+            },
+        ]
+    }
+    for issued in (first, second):
+        assert issued["api_key"] not in response.text
+        assert hash_api_key(issued["api_key"]) not in response.text
+
+
+def test_list_without_keys_is_empty(client: TestClient) -> None:
+    use_usage({})
+
+    response = client.get("/admin/keys")
+
+    assert response.status_code == 200
+    assert response.json() == {"keys": []}
+
+
+def test_list_without_admin_login_is_unauthorized(client: TestClient) -> None:
+    use_usage({})
+    del app.dependency_overrides[require_admin]
+
+    response = client.get("/admin/keys")
+
+    assert response.status_code == 401
+    assert response.json()["error"]["code"] == "unauthorized"
+
+
+def test_list_without_usage_gives_503_not_zero(client: TestClient) -> None:
+    client.post("/admin/keys", json=VALID_BODY)
+
+    response = client.get("/admin/keys")
 
     assert response.status_code == 503
     assert response.json()["error"]["code"] == "not_configured"
