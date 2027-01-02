@@ -43,6 +43,12 @@ class FakeKeyStore:
             return None
         return record
 
+    async def revoke(self, key_id: str) -> bool:
+        if all(record.key_id != key_id for record in self.saved.values()):
+            return False
+        self.revoked.add(key_id)
+        return True
+
 
 @pytest.fixture
 def store() -> FakeKeyStore:
@@ -216,3 +222,54 @@ def test_find_key_accepts_only_active_issued_keys(
 
     store.revoked.add(issued["key_id"])
     assert find(issued["api_key"]) is None
+
+
+def test_revoke_blocks_only_that_key_and_keeps_record(
+    client: TestClient, store: FakeKeyStore
+) -> None:
+    first = client.post("/admin/keys", json=VALID_BODY).json()
+    second = client.post("/admin/keys", json=VALID_BODY).json()
+
+    response = client.delete(f"/admin/keys/{first['key_id']}")
+
+    assert response.status_code == 204
+    assert response.content == b""
+    assert asyncio.run(find_key(first["api_key"], store)) is None
+    assert asyncio.run(find_key(second["api_key"], store)) is not None
+    assert hash_api_key(first["api_key"]) in store.saved
+
+
+def test_revoking_twice_is_allowed(client: TestClient) -> None:
+    key_id = client.post("/admin/keys", json=VALID_BODY).json()["key_id"]
+
+    assert client.delete(f"/admin/keys/{key_id}").status_code == 204
+    assert client.delete(f"/admin/keys/{key_id}").status_code == 204
+
+
+def test_revoke_unknown_key_is_not_found(client: TestClient) -> None:
+    response = client.delete("/admin/keys/k_999")
+
+    assert response.status_code == 404
+    assert response.json()["error"]["code"] == "key_not_found"
+
+
+def test_revoke_without_admin_login_is_unauthorized(
+    client: TestClient, store: FakeKeyStore
+) -> None:
+    key_id = client.post("/admin/keys", json=VALID_BODY).json()["key_id"]
+    del app.dependency_overrides[require_admin]
+
+    response = client.delete(f"/admin/keys/{key_id}")
+
+    assert response.status_code == 401
+    assert response.json()["error"]["code"] == "unauthorized"
+    assert store.revoked == set()
+
+
+def test_revoke_without_store_gives_503(client: TestClient) -> None:
+    del app.dependency_overrides[get_key_store]
+
+    response = client.delete("/admin/keys/k_1")
+
+    assert response.status_code == 503
+    assert response.json()["error"]["code"] == "not_configured"
