@@ -8,9 +8,11 @@ from functools import lru_cache
 from typing import Annotated, Protocol
 
 from fastapi import APIRouter, Depends
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
 from app.config import Settings, get_settings
 from app.errors import ApiError
+from app.keys import KeyStore, find_key, get_key_store
 from app.providers.base import (
     InvalidProviderRequestError,
     Provider,
@@ -42,9 +44,35 @@ class Billing(Protocol):
     ) -> Settlement: ...
 
 
-async def authenticate() -> VirtualKey:
-    # 가상 키 인증(#5)이 이 함수를 대체한다. 그전까지는 모든 요청을 막는다.
-    raise ApiError(401, "invalid_key", "유효하지 않은 API 키입니다.")
+def _invalid_key() -> ApiError:
+    # 없는 키인지 회수된 키인지 구분해서 알려 주지 않는다.
+    return ApiError(401, "invalid_key", "유효하지 않은 API 키입니다.")
+
+
+# auto_error=False: FastAPI 기본 오류 대신 명세의 오류 형식을 쓴다.
+_bearer = HTTPBearer(auto_error=False, description="발급받은 가상 키 (vk-...)")
+
+
+async def _read_api_key(
+    credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(_bearer)],
+) -> str:
+    if credentials is None:
+        raise _invalid_key()
+    return credentials.credentials
+
+
+async def authenticate(
+    # 키가 없는 요청은 저장소를 열기 전에 거부되도록 api_key를 먼저 둔다.
+    api_key: Annotated[str, Depends(_read_api_key)],
+    store: Annotated[KeyStore, Depends(get_key_store)],
+) -> VirtualKey:
+    # 회수가 바로 적용되도록 결과를 캐시하지 않고 요청마다 확인한다.
+    record = await find_key(api_key, store)
+    if record is None:
+        raise _invalid_key()
+    return VirtualKey(
+        key_id=record.key_id, max_tokens_limit=record.settings.max_tokens_limit
+    )
 
 
 async def get_billing() -> Billing:
