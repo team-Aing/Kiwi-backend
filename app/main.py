@@ -1,15 +1,15 @@
 from fastapi import FastAPI
-from fastapi.exceptions import RequestValidationError
 
 from app.admin.credits import router as admin_credits_router
 from app.admin.keys import router as admin_keys_router
-from app.errors import ApiError, api_error_handler, request_validation_handler
+from app.errors import register_error_handlers
+from app.relay import router as relay_router
 
 app = FastAPI(title="Kiwi AI API 중계 서버")
-app.add_exception_handler(ApiError, api_error_handler)
-app.add_exception_handler(RequestValidationError, request_validation_handler)
+register_error_handlers(app)
 app.include_router(admin_credits_router)
 app.include_router(admin_keys_router)
+app.include_router(relay_router)
 
 
 @app.get("/health")

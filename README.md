@@ -2,7 +2,7 @@
 
 교내 학생들이 학교의 AI API를 **가상 키**로 안전하게 나눠 쓰게 해 주는 **AI API 중계 서버**입니다.
 
-> 현재 개발 초기 단계입니다. 아래 내용은 프로젝트 계획서(2026-12-14 초안)를 바탕으로 한 목표이며, 지금은 서버 기본 틀만 있고 주요 기능은 아직 구현되지 않았습니다.
+> 현재 개발 초기 단계입니다. 아래 내용은 프로젝트 계획서(2026-12-14 초안)를 바탕으로 한 목표이며, 지금은 Claude 일반 응답 중계까지 구현되어 있습니다. 가상 키 인증(#5)과 비용 정산(#7, #8)이 연결되기 전까지 중계 요청은 모두 401로 막힙니다.
 
 ## 왜 만드나
 
@@ -79,6 +79,17 @@ uv run fastapi dev app/main.py
 - 상태 확인: http://127.0.0.1:8000/health
 - API 문서: http://127.0.0.1:8000/docs
 - 테스트: `uv run pytest`
+
+## Claude 중계
+
+`POST /v1/chat/completions`는 OpenAI Chat Completions 형식을 따릅니다.
+
+| 모델 이름 | 실제 모델 | `reasoning_effort` 생략 시 |
+| --- | --- | --- |
+| `claude-haiku` | `claude-haiku-5-5` | 생각하기 끔 |
+| `claude-sonnet` | `claude-sonnet-5-6` | `low` (끌 수 없음) |
+
+`reasoning_effort`는 `none`, `low`, `medium`, `high` 중에서 고릅니다. `claude-sonnet`에는 `none`을 쓸 수 없습니다. 생각에 쓴 토큰도 출력 토큰으로 청구되고 `max_tokens`에 포함됩니다.
 
 ## 개발 일정
 
