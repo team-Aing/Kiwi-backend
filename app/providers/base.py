@@ -4,7 +4,7 @@
 키 인증, 한도, 비용 계산은 중계 로직이 맡으므로 어댑터에 넣지 않는다.
 """
 
-from collections.abc import AsyncGenerator
+from collections.abc import AsyncGenerator, Collection
 from dataclasses import dataclass
 from enum import StrEnum
 from typing import Protocol
@@ -66,6 +66,10 @@ class InvalidProviderRequestError(Exception):
 
 
 class ProviderAdapter(Protocol):
+    def models(self) -> Collection[str]:
+        """학생이 쓸 수 있는 모델 이름. chat()이 받는 이름과 같아야 한다."""
+        ...
+
     async def chat(self, request: ChatRequest) -> ProviderResult:
         """회사 API를 호출한다. 실패하면 ProviderError를 발생시킨다.
 

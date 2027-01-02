@@ -1,6 +1,7 @@
 """Claude 어댑터. 중계 요청을 Anthropic Messages API 형식으로 바꾼다."""
 
 import logging
+from collections.abc import Collection
 
 import anthropic
 from anthropic import Omit, omit
@@ -41,6 +42,9 @@ FINISH_REASONS: dict[str, FinishReason] = {
 class ClaudeAdapter:
     def __init__(self, client: anthropic.AsyncAnthropic) -> None:
         self._client = client
+
+    def models(self) -> Collection[str]:
+        return MODEL_ALIASES.keys()
 
     async def chat(self, request: ChatRequest) -> ProviderResult:
         alias = request.model
