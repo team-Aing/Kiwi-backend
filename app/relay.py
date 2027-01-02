@@ -35,6 +35,7 @@ from app.streaming import Settlement
 @dataclass(frozen=True)
 class VirtualKey:
     key_id: str
+    allowed_models: tuple[str, ...]
     max_tokens_limit: int | None = None
 
 
@@ -71,7 +72,9 @@ async def authenticate(
     if record is None:
         raise _invalid_key()
     return VirtualKey(
-        key_id=record.key_id, max_tokens_limit=record.settings.max_tokens_limit
+        key_id=record.key_id,
+        allowed_models=record.settings.allowed_models,
+        max_tokens_limit=record.settings.max_tokens_limit,
     )
 
 
@@ -99,6 +102,10 @@ async def chat_completions(
     adapters: Annotated[Mapping[Provider, ProviderAdapter], Depends(get_adapters)],
     settings: Annotated[Settings, Depends(get_settings)],
 ) -> ChatResponse:
+    # 한도 차감(#8)과 회사 호출보다 먼저 확인해, 거부된 요청에 비용이 들지 않게 한다.
+    if body.model not in key.allowed_models:
+        raise ApiError(403, "model_not_allowed", "이 키로 사용할 수 없는 모델입니다.")
+
     if body.stream:
         raise ApiError(
             400, "invalid_request", "스트리밍 응답은 아직 지원하지 않습니다."

@@ -1,6 +1,7 @@
-"""학생 요청의 가상 키 인증 테스트."""
+"""학생 요청의 가상 키 인증과 모델 제한 테스트."""
 
 from collections.abc import Iterator
+from dataclasses import replace
 from decimal import Decimal
 from typing import Any
 
@@ -107,7 +108,11 @@ def test_issued_key_passes_with_its_id_and_limit(
     response = send(client, f"Bearer {API_KEY}")
 
     assert response.status_code == 200
-    assert billing.keys == [VirtualKey(key_id="k_1", max_tokens_limit=1000)]
+    assert billing.keys == [
+        VirtualKey(
+            key_id="k_1", allowed_models=("claude-haiku",), max_tokens_limit=1000
+        )
+    ]
     assert adapter.requests[0].max_tokens == 1000
 
 
@@ -173,3 +178,34 @@ def test_without_store_missing_key_is_401_and_sent_key_is_503(
     assert response.status_code == 503
     assert response.json()["error"]["code"] == "not_configured"
     assert adapter.requests == []
+
+
+@pytest.mark.parametrize(
+    "model",
+    ["claude-sonnet", "gpt-test", "claude-haiku ", "CLAUDE-HAIKU", "claude-haiku-5-5"],
+)
+def test_model_not_allowed_is_rejected_without_cost(
+    client: TestClient, adapter: FakeAdapter, billing: FakeBilling, model: str
+) -> None:
+    response = send(client, f"Bearer {API_KEY}", model=model)
+
+    assert response.status_code == 403
+    assert response.json()["error"]["code"] == "model_not_allowed"
+    assert adapter.requests == []
+    assert billing.keys == []
+
+
+def test_changed_allowed_models_apply_to_next_request(
+    client: TestClient, store: FakeKeyStore
+) -> None:
+    def status(model: str) -> int:
+        return send(client, f"Bearer {API_KEY}", model=model).status_code
+
+    assert (status("claude-haiku"), status("claude-sonnet")) == (200, 403)
+
+    key_hash = hash_api_key(API_KEY)
+    record = store.active[key_hash]
+    settings = replace(record.settings, allowed_models=("claude-sonnet",))
+    store.active[key_hash] = replace(record, settings=settings)
+
+    assert (status("claude-haiku"), status("claude-sonnet")) == (403, 200)

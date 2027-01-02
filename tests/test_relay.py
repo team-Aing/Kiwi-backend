@@ -23,7 +23,9 @@ from app.relay import VirtualKey, authenticate, get_adapters, get_billing
 from app.schemas import ChatRequest, Remaining
 from app.streaming import Settlement
 
-KEY = VirtualKey(key_id="key-1")
+# 어댑터가 없는 모델의 처리도 확인하려고, 키에는 허용해 둔다.
+ALLOWED_MODELS = ("claude-haiku", "unknown-model", "gpt-test")
+KEY = VirtualKey(key_id="key-1", allowed_models=ALLOWED_MODELS)
 RESULT = ProviderResult(
     content="안녕하세요!", input_tokens=10, output_tokens=12, finish_reason="stop"
 )
@@ -162,7 +164,9 @@ def test_request_is_blocked_until_billing_is_ready() -> None:
 def test_max_tokens_defaults_to_key_limit() -> None:
     adapter = FakeAdapter()
     client = serve(
-        key=VirtualKey(key_id="key-1", max_tokens_limit=1000),
+        key=VirtualKey(
+            key_id="key-1", allowed_models=ALLOWED_MODELS, max_tokens_limit=1000
+        ),
         adapter=adapter,
         billing=FakeBilling(),
         default_limit=2048,
@@ -190,7 +194,9 @@ def test_max_tokens_over_key_limit_is_rejected() -> None:
     adapter = FakeAdapter()
     billing = FakeBilling()
     client = serve(
-        key=VirtualKey(key_id="key-1", max_tokens_limit=1000),
+        key=VirtualKey(
+            key_id="key-1", allowed_models=ALLOWED_MODELS, max_tokens_limit=1000
+        ),
         adapter=adapter,
         billing=billing,
     )
@@ -209,7 +215,9 @@ def test_max_tokens_over_key_limit_is_rejected() -> None:
 def test_max_tokens_exactly_at_limit_is_allowed() -> None:
     adapter = FakeAdapter()
     client = serve(
-        key=VirtualKey(key_id="key-1", max_tokens_limit=1000),
+        key=VirtualKey(
+            key_id="key-1", allowed_models=ALLOWED_MODELS, max_tokens_limit=1000
+        ),
         adapter=adapter,
         billing=FakeBilling(),
     )
@@ -241,7 +249,9 @@ def test_limit_message_names_the_field_used(field: str) -> None:
     adapter = FakeAdapter()
     billing = FakeBilling()
     client = serve(
-        key=VirtualKey(key_id="key-1", max_tokens_limit=1000),
+        key=VirtualKey(
+            key_id="key-1", allowed_models=ALLOWED_MODELS, max_tokens_limit=1000
+        ),
         adapter=adapter,
         billing=billing,
     )
