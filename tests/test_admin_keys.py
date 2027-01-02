@@ -123,6 +123,7 @@ def test_missing_field_is_rejected(
         ("total_limit_usd", 1.005),
         ("total_limit_usd", "NaN"),
         ("month_limit_usd", -1),
+        ("month_limit_usd", 10.01),
         ("allowed_models", []),
         ("allowed_models", ["claude-haiku", "unknown"]),
         ("rate_limit_per_min", 0),
@@ -135,6 +136,35 @@ def test_invalid_value_is_rejected(
     response = client.post("/admin/keys", json=VALID_BODY | {field: value})
 
     assert_rejected(response, store)
+
+
+def test_unknown_field_is_rejected_and_named(
+    client: TestClient, store: FakeKeyStore
+) -> None:
+    body = {k: v for k, v in VALID_BODY.items() if k != "max_tokens_limit"}
+
+    response = client.post("/admin/keys", json=body | {"max_token_limit": 100})
+
+    assert_rejected(response, store)
+    assert "max_token_limit" in response.json()["error"]["message"]
+
+
+def test_month_limit_equal_to_total_is_allowed(client: TestClient) -> None:
+    response = client.post("/admin/keys", json=VALID_BODY | {"month_limit_usd": 10})
+
+    assert response.status_code == 201
+
+
+def test_duplicate_models_are_saved_once_in_order(
+    client: TestClient, store: FakeKeyStore
+) -> None:
+    models = ["claude-sonnet", "claude-haiku", "claude-sonnet"]
+
+    response = client.post("/admin/keys", json=VALID_BODY | {"allowed_models": models})
+
+    assert response.status_code == 201
+    [record] = store.saved.values()
+    assert record.settings.allowed_models == ("claude-sonnet", "claude-haiku")
 
 
 def assert_rejected(response: Any, store: FakeKeyStore) -> None:

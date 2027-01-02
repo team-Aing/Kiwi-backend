@@ -4,7 +4,15 @@ from decimal import Decimal
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Response
-from pydantic import AfterValidator, BaseModel, Field, StringConstraints
+from pydantic import (
+    AfterValidator,
+    BaseModel,
+    ConfigDict,
+    Field,
+    StringConstraints,
+    ValidationInfo,
+    field_validator,
+)
 
 from app.admin.auth import require_admin
 from app.keys import (
@@ -33,6 +41,9 @@ ModelName = Annotated[str, AfterValidator(_check_model)]
 
 
 class KeyCreate(BaseModel):
+    # 필드 이름의 오타를 무시하면 관리자가 한도가 걸린 줄 알게 되므로 거부한다.
+    model_config = ConfigDict(extra="forbid")
+
     owner: Owner
     total_limit_usd: LimitUsd
     month_limit_usd: LimitUsd
@@ -40,6 +51,19 @@ class KeyCreate(BaseModel):
     rate_limit_per_min: int = Field(gt=0)
     # 생략하면 서버 기본값을 쓴다.
     max_tokens_limit: int | None = Field(default=None, gt=0)
+
+    @field_validator("month_limit_usd")
+    @classmethod
+    def _month_within_total(cls, value: Decimal, info: ValidationInfo) -> Decimal:
+        total = info.data.get("total_limit_usd")
+        if total is not None and value > total:
+            raise ValueError("월 한도가 총 한도보다 큼")
+        return value
+
+    @field_validator("allowed_models")
+    @classmethod
+    def _remove_duplicates(cls, value: list[str]) -> list[str]:
+        return list(dict.fromkeys(value))
 
 
 class KeyCreated(BaseModel):
